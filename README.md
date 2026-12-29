@@ -38,8 +38,8 @@ with [Fabric API](https://modrinth.com/mod/fabric-api).
 
 | Minecraft | File | [Fabric Loader](https://fabricmc.net/use/) | Java |
 | --- | --- | --- | --- |
-| 1.21.11 | `auto-trader-1.0.0+1.21.11.jar` | 0.17.3 or newer | 21+ |
-| 26.2 | `auto-trader-1.0.0+26.2.jar` | 0.19.3 or newer | 25+ |
+| 1.21.11 | `auto-trader-1.1.0+1.21.11.jar` | 0.17.3 or newer | 21+ |
+| 26.2 | `auto-trader-1.1.0+26.2.jar` | 0.19.3 or newer | 25+ |
 
 ## How to use it
 
