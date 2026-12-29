@@ -1,0 +1,11 @@
+{
+	"schemaVersion": 1,
+	"id": "auto-trader-test",
+	"version": "1.0.0",
+	"name": "Auto Trader Test",
+	"environment": "client",
+	"entrypoints": {
+		"fabric-client-gametest": ["neko.autotrader.AutoTraderTest"]
+	},
+	"mixins": ["auto-trader-test.mixins.json"]
+}

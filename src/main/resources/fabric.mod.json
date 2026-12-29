@@ -1,0 +1,26 @@
+{
+	"schemaVersion": 1,
+	"id": "auto-trader",
+	"version": "${version}",
+	"name": "Auto Trader",
+	"description": "Picks up items, trades with your villagers, crafts and stores the result, all by itself.",
+	"authors": ["neko aka 3jjq"],
+	"contact": {
+		"homepage": "https://github.com/3jjq/auto-trader",
+		"sources": "https://github.com/3jjq/auto-trader",
+		"issues": "https://github.com/3jjq/auto-trader/issues"
+	},
+	"license": "LGPL-3.0-only",
+	"environment": "client",
+	"entrypoints": {
+		"client": ["${entrypoints}"]
+	},
+	"mixins": ["auto-trader.mixins.json"],
+	"depends": {
+		"fabricloader": ">=${loader}",
+		"minecraft": "${minecraft}",
+		"java": ">=${java}",
+		"fabric-api": "*",
+		"baritone": ">=${baritone}"
+	}
+}

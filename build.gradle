@@ -1,0 +1,110 @@
+plugins {
+	id 'net.fabricmc.fabric-loom' version "${loom_version}" apply false
+	id 'net.fabricmc.fabric-loom-remap' version "${loom_version}" apply false
+}
+
+// Shared code is written with 26.x names. 1.21.11 has the same code under older names,
+// so its copy is generated with these replacements (applied in order).
+ext.legacyNames = [
+	['.gui.setScreen(', '.setScreen('],
+	['.gui.screen()', '.screen'],
+	['g.text(', 'g.drawString('],
+	['g.textWithWordWrap(', 'g.drawWordWrap('],
+	['g.centeredText(', 'g.drawCenteredString('],
+	['g.item(', 'g.renderItem('],
+	['g.itemDecorations(', 'g.renderItemDecorations('],
+	['g.outline(', 'g.renderOutline('],
+	['extractRenderState(GuiGraphicsExtractor', 'render(GuiGraphicsExtractor'],
+	['.extractRenderState(g,', '.render(g,'],
+	['extractWidgetRenderState(', 'renderWidget('],
+	['extractContents(', 'renderContents('],
+	['GuiGraphicsExtractor', 'GuiGraphics'],
+	['handleContainerInput(', 'handleInventoryMouseClick('],
+	['ContainerInput', 'ClickType'],
+	['keymapping.v1.KeyMappingHelper', 'keybinding.v1.KeyBindingHelper'],
+	['KeyMappingHelper.registerKeyMapping', 'KeyBindingHelper.registerKeyBinding'],
+]
+
+void sharedSources(Project project, String set) {
+	def java = rootProject.file("src/$set/java")
+	if (project.name == '1.21.11') {
+		java = project.tasks.register("${set}LegacySources", Sync) {
+			from rootProject.file("src/$set/java")
+			into project.layout.buildDirectory.dir("${set}LegacySources")
+			def names = rootProject.ext.legacyNames
+			inputs.property('names', names)
+			filteringCharset = 'UTF-8'
+			filter { line -> names.inject(line) { text, pair -> text.replace(pair[0], pair[1]) } }
+		}
+	}
+	project.sourceSets[set].java.srcDir java
+	project.sourceSets[set].resources.srcDir rootProject.file("src/$set/resources")
+}
+
+subprojects {
+	repositories {
+		// Baritone is only published as GitHub release files, so read them from there.
+		exclusiveContent {
+			forRepository {
+				ivy {
+					name = 'BaritoneReleases'
+					url = 'https://github.com/cabaletta/baritone/releases/download'
+					patternLayout { artifact 'v[revision]/[artifact]-[revision].[ext]' }
+					metadataSources { artifact() }
+				}
+			}
+			filter { includeGroup 'cabaletta' }
+		}
+		exclusiveContent {
+			forRepository { maven { url = 'https://babbaj.github.io/maven/' } }
+			filter { includeGroup 'dev.babbaj' }
+		}
+	}
+
+	version = "${mod_version}+${project.name}"
+	group = 'neko'
+
+	plugins.withId('java') {
+		base.archivesName = rootProject.name
+
+		// Shared code. Version-specific code goes in versions/<version>/src.
+		sharedSources(project, 'main')
+
+		// Nested inside Baritone's jar; only development runs need it spelled out.
+		dependencies.add('runtimeOnly', 'dev.babbaj:nether-pathfinder:1.6')
+
+		tasks.withType(JavaCompile).configureEach {
+			options.release = project.java_version.toInteger()
+			options.encoding = 'UTF-8'
+		}
+
+		processResources {
+			def props = [version: project.version, minecraft: project.name, java: project.java_version, loader: loader_version, baritone: baritone_version, entrypoints: client_entrypoints]
+			inputs.properties props
+			filesMatching('fabric.mod.json') {
+				expand props
+			}
+		}
+
+		jar {
+			from(['LICENSE', 'COPYING.GPL', 'THIRD_PARTY.md'].collect { rootProject.file(it) })
+		}
+	}
+	// The game test plays through the mod and saves screenshots: gradlew :26.2:runClientGameTest
+	['net.fabricmc.fabric-loom', 'net.fabricmc.fabric-loom-remap'].each { plugin ->
+		plugins.withId(plugin) {
+			fabricApi.configureTests {
+				createSourceSet = true
+				modId = 'auto-trader-test'
+				enableGameTests = false
+				eula = false
+			}
+			sharedSources(project, 'gametest')
+			loom.runs.named('clientGameTest') {
+				// No sound device at all, and light enough to run next to another game.
+				environmentVariable 'ALSOFT_DRIVERS', 'null'
+				vmArgs '-Xmx2G', '-XX:ActiveProcessorCount=4', "-Dautotrader.scenarios=${findProperty('only') ?: ''}"
+			}
+		}
+	}
+}

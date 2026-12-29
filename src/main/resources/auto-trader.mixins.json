@@ -1,0 +1,9 @@
+{
+	"required": true,
+	"package": "neko.autotrader.mixin",
+	"compatibilityLevel": "JAVA_21",
+	"client": ["MenuScreensMixin", "MinecraftMixin"],
+	"injectors": {
+		"defaultRequire": 1
+	}
+}
