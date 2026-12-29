@@ -88,7 +88,7 @@ abstract class Work {
 	 */
 	final int move(Minecraft mc, AbstractContainerMenu menu, Slot from, int amount, Predicate<Slot> into) {
 		ItemStack stack = from.getItem().copy();
-		if (amount >= stack.getCount()) {
+		if (amount >= stack.getCount() && Items.isMainSlot(from)) { // the other way round it would fill the hotbar
 			click(mc, menu, from.index, LEFT, ContainerInput.QUICK_MOVE);
 			return stack.getCount() - (from.getItem().is(stack.getItem()) ? from.getItem().getCount() : 0);
 		}
@@ -96,10 +96,18 @@ abstract class Work {
 		if (to == null) {
 			return 0;
 		}
-		amount = Math.min(amount, to.getMaxStackSize(stack) - to.getItem().getCount());
-		// Take the stack, then drop single items on whichever side needs fewer clicks.
+		int space = to.getMaxStackSize(stack) - to.getItem().getCount();
+		amount = Math.min(Math.min(amount, stack.getCount()), space);
 		int rest = stack.getCount() - amount;
 		clicks.add(new Click(from.index, LEFT, ContainerInput.PICKUP));
+		if (rest == 0 || amount == space) { // as much as fits, so one click puts it down
+			clicks.add(new Click(to.index, LEFT, ContainerInput.PICKUP));
+			if (rest > 0) {
+				clicks.add(new Click(from.index, LEFT, ContainerInput.PICKUP));
+			}
+			return amount;
+		}
+		// Drop single items on whichever side needs fewer clicks.
 		Slot singles = amount <= rest ? to : from;
 		for (int i = 0; i < Math.min(amount, rest); i++) {
 			clicks.add(new Click(singles.index, RIGHT, ContainerInput.PICKUP));
@@ -127,7 +135,10 @@ abstract class Work {
 
 	/** Puts what is on the cursor into the inventory. What does not fit onto one stack stays for the next click. */
 	static void putDown(Minecraft mc, AbstractContainerMenu menu) {
-		Slot slot = place(menu, menu.getCarried(), Items::isMainSlot);
+		Slot slot = place(menu, menu.getCarried(), Items::isStorageSlot);
+		if (slot == null) {
+			slot = place(menu, menu.getCarried(), Items::isMainSlot); // better in the hotbar than dropped
+		}
 		if (slot != null) {
 			click(mc, menu, slot.index, LEFT, ContainerInput.PICKUP);
 		}
@@ -145,11 +156,33 @@ abstract class Work {
 
 		/** True if any item has dropped below its limit. Then everything is filled up in one go. */
 		static boolean isNeeded(Player player, Setup setup) {
-			return setup.supplies.stream().anyMatch(s -> need(player, s) > 0 && Items.count(player, s.item) < s.below);
+			return setup.supplies.stream().anyMatch(s -> need(player, setup, s) > 0 && Items.count(player, s.item) < s.below);
 		}
 
-		private static int need(Player player, Setup.Supply supply) {
-			return supply.take - Items.count(player, supply.item);
+		private static int need(Player player, Setup setup, Setup.Supply supply) {
+			if (supply.take > 0) {
+				return supply.take - Items.count(player, supply.item);
+			}
+			return fillSlots(player, setup, supply) * Items.get(supply.item).getDefaultMaxStackSize() - Items.count(Items.storage(player), supply.item);
+		}
+
+		/**
+		 * Slots for an item that fills the inventory. Several of them share the room equally, after the fixed amounts.
+		 * shortcut: an item that runs out leaves its share empty, share by price if that ever wastes too many trips.
+		 */
+		private static int fillSlots(Player player, Setup setup, Setup.Supply supply) {
+			List<Setup.Supply> filling = setup.supplies.stream().filter(s -> s.take <= 0).toList();
+			int slots = -SPARE_SLOTS;
+			for (ItemStack stack : Items.storage(player)) {
+				slots += stack.isEmpty() || filling.stream().anyMatch(s -> stack.is(Items.get(s.item))) ? 1 : 0;
+			}
+			for (Setup.Supply fixed : setup.supplies) {
+				if (fixed.take > 0) {
+					slots -= Math.ceilDiv(Math.max(0, need(player, setup, fixed)), Items.get(fixed.item).getDefaultMaxStackSize());
+				}
+			}
+			// At least one, so that a full inventory is reported instead of looking like nothing is needed.
+			return Math.max(1, (slots + filling.size() - 1 - filling.indexOf(supply)) / filling.size());
 		}
 
 		private static int room(Player player, ItemStack stack) {
@@ -157,12 +190,12 @@ abstract class Work {
 		}
 
 		static boolean isFull(Player player, Setup setup) {
-			return setup.supplies.stream().anyMatch(s -> need(player, s) > 0 && room(player, Items.get(s.item).getDefaultInstance()) <= 0);
+			return setup.supplies.stream().anyMatch(s -> need(player, setup, s) > 0 && room(player, Items.get(s.item).getDefaultInstance()) <= 0);
 		}
 
 		/** The first item that was needed but not found, or null. */
 		static String missing(Player player, Setup setup) {
-			return setup.supplies.stream().filter(s -> need(player, s) > 0 && room(player, Items.get(s.item).getDefaultInstance()) > 0)
+			return setup.supplies.stream().filter(s -> need(player, setup, s) > 0 && room(player, Items.get(s.item).getDefaultInstance()) > 0)
 					.findFirst().map(s -> Items.name(s.item)).orElse(null);
 		}
 
@@ -179,7 +212,7 @@ abstract class Work {
 		@Override
 		boolean act(Minecraft mc, AbstractContainerMenu menu) {
 			for (Setup.Supply supply : trader.setup().supplies) {
-				int need = need(mc.player, supply);
+				int need = need(mc.player, trader.setup(), supply);
 				Item item = Items.get(supply.item);
 				if (need <= 0) {
 					continue;
@@ -187,7 +220,7 @@ abstract class Work {
 				for (Slot slot : menu.slots) {
 					if (!Items.isMainSlot(slot) && slot.getItem().is(item)) {
 						int amount = Math.min(Math.min(need, slot.getItem().getCount()), room(mc.player, slot.getItem()));
-						int moved = amount <= 0 ? 0 : move(mc, menu, slot, amount, Items::isMainSlot);
+						int moved = amount <= 0 ? 0 : move(mc, menu, slot, amount, Items::isStorageSlot);
 						if (moved == 0) {
 							continue;
 						}
@@ -212,17 +245,19 @@ abstract class Work {
 
 		/** How many of the item to put away. */
 		private static int surplus(Player player, Setup setup, Set<String> stillNeeded, String item) {
+			int count = Items.count(Items.storage(player), item);
 			for (Setup.Store store : setup.stores) {
 				if (store.item.equals(item)) {
-					return Math.max(0, Items.count(player, item) - store.keep);
+					return Math.max(0, count - store.keep);
 				}
 			}
-			return setup.storeCrafted && setup.isCrafted(item) && !stillNeeded.contains(item) ? Items.count(player, item) : 0;
+			return setup.storeCrafted && setup.made().contains(item) && !stillNeeded.contains(item) ? count : 0;
 		}
 
-		/** Crafted items that pay for a trade or go into another recipe. */
+		/** Items that pay for a trade, go into a recipe or are picked up. */
 		private static Set<String> stillNeeded(Setup setup) {
 			Set<String> needed = new HashSet<>();
+			setup.supplies.forEach(s -> needed.add(s.item));
 			for (Setup.Villager villager : setup.villagers) {
 				for (Setup.Trade trade : villager.trades) {
 					if (trade.on) {
@@ -237,7 +272,7 @@ abstract class Work {
 			for (Setup.Craft craft : setup.crafts) {
 				Recipes.Known recipe = known.get(craft.recipe);
 				if (recipe != null) {
-					setup.crafts.stream().map(c -> c.item).filter(item -> recipe.uses(Items.get(item))).forEach(needed::add);
+					setup.made().stream().filter(item -> recipe.uses(Items.get(item))).forEach(needed::add);
 				}
 			}
 			return needed;
@@ -245,7 +280,7 @@ abstract class Work {
 
 		static boolean hasSurplus(Player player, Setup setup) {
 			Set<String> needed = stillNeeded(setup);
-			return player.getInventory().getNonEquipmentItems().stream()
+			return Items.storage(player).stream()
 					.anyMatch(stack -> !stack.isEmpty() && surplus(player, setup, needed, Items.id(stack.getItem())) > 0);
 		}
 
@@ -268,7 +303,7 @@ abstract class Work {
 			}
 			for (Slot slot : menu.slots) {
 				ItemStack stack = slot.getItem();
-				if (!Items.isMainSlot(slot) || stack.isEmpty() || refused.contains(stack.getItem())) {
+				if (!Items.isStorageSlot(slot) || stack.isEmpty() || refused.contains(stack.getItem())) {
 					continue;
 				}
 				Item item = stack.getItem();
@@ -370,6 +405,11 @@ abstract class Work {
 				}
 				next++;
 			}
+			for (int i = 0; i < 2; i++) { // left to the server, it would go into the hotbar
+				if (menu.getSlot(i).hasItem()) {
+					click(mc, menu, i, LEFT, ContainerInput.QUICK_MOVE);
+				}
+			}
 			learn(villager, menu.getOffers()); // the prices may have changed, and new trades appear when it levels up
 			return true;
 		}
@@ -400,8 +440,10 @@ abstract class Work {
 			if (!offer.getCostB().isEmpty()) {
 				times = Math.min(times, menu.getSlot(1).getItem().getCount() / offer.getCostB().getCount());
 			}
-			boolean all = times * result.getCount() <= Items.room(mc.player, result, SPARE_SLOTS + leftOver(menu, offer, times));
-			if (!all && result.getCount() > Items.room(mc.player, result, SPARE_SLOTS + leftOver(menu, offer, 1))) {
+			int total = times * result.getCount();
+			boolean all = total <= Items.room(mc.player, result, spare(mc.player, menu, offer, times))
+					&& Items.quickMoveSparesHotbar(mc.player, result, total);
+			if (!all && result.getCount() > Items.room(mc.player, result, spare(mc.player, menu, offer, 1))) {
 				trader.problem(FULL);
 				misses = MAX_MISSES; // no use trying this trade again
 				return false;
@@ -410,6 +452,16 @@ abstract class Work {
 			click(mc, menu, 2, LEFT, all ? ContainerInput.QUICK_MOVE : ContainerInput.PICKUP);
 			trader.count(Trader.Step.TRADE, offer.getUses() - uses);
 			return offer.getUses() > uses;
+		}
+
+		/**
+		 * Slots the results must leave empty. While there is more to sell, the change may come back into the free slot:
+		 * the next payment takes it out again. Otherwise a full inventory could never start selling.
+		 */
+		private static int spare(Player player, MerchantMenu menu, MerchantOffer offer, int times) {
+			int back = leftOver(menu, offer, times);
+			boolean more = Items.count(Items.storage(player), Items.id(offer.getCostA().getItem())) > 0;
+			return more ? Math.max(SPARE_SLOTS, back) : SPARE_SLOTS + back;
 		}
 
 		/** Slots needed for the part of the payment that comes back afterwards. */
@@ -514,8 +566,9 @@ abstract class Work {
 						int batch = Math.min(allowed, smallestStack(menu));
 						int fitting = fitting(mc, menu, result.getItem(), batch);
 						if (fitting == 0) {
-							giveUp(FULL);
-						} else if (batch == smallestStack(menu) && fitting == batch) {
+							giveUp(mc, menu, FULL);
+						} else if (batch == smallestStack(menu) && fitting == batch
+								&& Items.quickMoveSparesHotbar(mc.player, result.getItem(), batch * result.getItem().getCount())) {
 							click(mc, menu, result.index, LEFT, ContainerInput.QUICK_MOVE);
 							go(Stage.TAKEN);
 						} else {
@@ -523,7 +576,7 @@ abstract class Work {
 							go(Stage.SINGLES);
 						}
 					} else if (waited > TIMEOUT) {
-						giveUp("The server did not craft " + Items.name(craft.item) + ".");
+						giveUp(mc, menu, "The server did not craft " + Items.name(craft.item) + ".");
 					}
 				}
 				case TAKEN -> {
@@ -577,15 +630,26 @@ abstract class Work {
 			int made = count(mc, menu) - before;
 			trader.count(Trader.Step.CRAFT, made);
 			if (made <= 0) {
-				giveUp("Crafting " + Items.name(craft.item) + " did not work.");
+				giveUp(mc, menu, "Crafting " + Items.name(craft.item) + " did not work.");
 			}
+			clearGrid(mc, menu);
 			go(Stage.PLACE);
 		}
 
-		private void giveUp(String why) {
+		private void giveUp(Minecraft mc, AbstractCraftingMenu menu, String why) {
 			given.add(craft.recipe);
 			trader.problem(why);
+			clearGrid(mc, menu);
 			go(Stage.PLACE);
+		}
+
+		/** Left to the server, the rest of the ingredients would go into the hotbar. */
+		private static void clearGrid(Minecraft mc, AbstractCraftingMenu menu) {
+			for (Slot slot : menu.getInputGridSlots()) {
+				if (slot.hasItem()) {
+					click(mc, menu, slot.index, LEFT, ContainerInput.QUICK_MOVE);
+				}
+			}
 		}
 
 		private void go(Stage next) {

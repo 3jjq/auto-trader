@@ -185,13 +185,13 @@ final class MenuScreen extends Panel {
 		}, this::canEdit, () -> false);
 	}
 
-	/** A small box for typing a number. Nothing is changed while the text in it is not a valid number. */
-	private void number(int x, int y, int w, int min, String name, IntSupplier value, IntConsumer setter) {
+	/** A small box for typing a number, where {@code zero} stands for 0 unless it is null. Nothing is changed while the text in it is not a valid number. */
+	private void number(int x, int y, int w, String zero, int min, String name, IntSupplier value, IntConsumer setter) {
 		EditBox box = new EditBox(font, left + PAD + x + 4, top + y + 5, w - 8, 10, Component.literal(name));
 		box.setMaxLength(4);
-		box.setValue(value.getAsInt() == 0 && min == 0 && name.equals("Max price") ? "any" : String.valueOf(value.getAsInt()));
+		box.setValue(value.getAsInt() == 0 && zero != null ? zero : String.valueOf(value.getAsInt()));
 		box.setResponder(text -> {
-			Integer typed = text.matches("\\d{1,4}") ? Integer.valueOf(text) : text.isEmpty() || text.equals("any") ? Integer.valueOf(0) : null;
+			Integer typed = text.matches("\\d{1,4}") ? Integer.valueOf(text) : text.isEmpty() || text.equals(zero) ? Integer.valueOf(0) : null;
 			boolean valid = typed != null && typed >= min && typed <= MAX_AMOUNT;
 			box.setTextColor(valid ? WHITE : 0xFFFF7A85);
 			if (valid) {
@@ -282,8 +282,8 @@ final class MenuScreen extends Panel {
 
 	private void initSupplies() {
 		initRows(setup.supplies, (supply, y) -> {
-			number(INNER - 116, y + 1, 40, 1, "Take up to", () -> supply.take, v -> supply.take = v);
-			number(INNER - 68, y + 1, 40, 1, "When below", () -> supply.below, v -> supply.below = v);
+			number(INNER - 116, y + 1, 40, "max", 0, "Take up to", () -> supply.take, v -> supply.take = v);
+			number(INNER - 68, y + 1, 40, null, 1, "When below", () -> supply.below, v -> supply.below = v);
 			removeButton(setup.supplies, supply, y);
 		});
 	}
@@ -297,15 +297,15 @@ final class MenuScreen extends Panel {
 			icon(g, supply.item, 1, 3, y);
 			text(g, Items.name(supply.item), 24, y + 6, INNER - 146, WHITE);
 		}, "Add the items it should carry, for example sticks to sell. Then select the containers they are in.");
-		footer(g, "It goes shopping when you have fewer than \"If below\".");
+		footer(g, "max: fills your inventory, not the hotbar.");
 	}
 
 	private void initStores() {
 		initRows(setup.stores, (store, y) -> {
-			number(INNER - 68, y + 1, 40, 0, "Keep", () -> store.keep, v -> store.keep = v);
+			number(INNER - 68, y + 1, 40, null, 0, "Keep", () -> store.keep, v -> store.keep = v);
 			removeButton(setup.stores, store, y);
 		});
-		toggle(0, 194, 150, 16, "Crafted Items", () -> setup.storeCrafted, v -> setup.storeCrafted = v);
+		toggle(0, 194, 150, 16, "Store Results", () -> setup.storeCrafted, v -> setup.storeCrafted = v);
 	}
 
 	private void drawStores(GuiGraphicsExtractor g) {
@@ -315,8 +315,8 @@ final class MenuScreen extends Panel {
 		drawRows(g, setup.stores, (store, y) -> {
 			icon(g, store.item, 1, 3, y);
 			text(g, Items.name(store.item), 24, y + 6, INNER - 100, WHITE);
-		}, "Add other items to store here, for example emeralds.");
-		footer(g, "Crafted Items: stored too, unless still needed.");
+		}, "What it buys and crafts is stored by itself. Add other items to store here.");
+		footer(g, "Results: what it buys or crafts and no longer needs.");
 	}
 
 	// ---- Trade ----
@@ -343,7 +343,7 @@ final class MenuScreen extends Panel {
 			rebuildWidgets();
 		}, this::canEdit, () -> false);
 		initRows(villager.trades, (trade, y) -> {
-			number(INNER - 82, y + 1, 34, 0, "Max price", () -> trade.maxPrice, v -> trade.maxPrice = v);
+			number(INNER - 82, y + 1, 34, "any", 0, "Max price", () -> trade.maxPrice, v -> trade.maxPrice = v);
 			add(INNER - 42, y + 1, 40, 16, trade.on ? "ON" : "OFF", () -> {
 				trade.on = !trade.on;
 				config.save();
@@ -391,7 +391,7 @@ final class MenuScreen extends Panel {
 		add(0, 46, 100, 20, "Add Recipes", this::pickRecipes, this::canEdit, () -> false);
 		add(INNER - 100, 46, 100, 20, "Select Table", () -> Selector.begin(minecraft, Selector.Kind.TABLE), this::canEdit, () -> false);
 		initRows(setup.crafts, (craft, y) -> {
-			number(INNER - 82, y + 1, 40, 0, "Keep", () -> craft.keep, v -> craft.keep = v);
+			number(INNER - 82, y + 1, 40, null, 0, "Keep", () -> craft.keep, v -> craft.keep = v);
 			add(INNER - 38, y + 1, 16, 16, "^", () -> {
 				int i = setup.crafts.indexOf(craft);
 				Collections.swap(setup.crafts, i, i - 1);

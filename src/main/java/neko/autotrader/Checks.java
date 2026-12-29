@@ -15,7 +15,7 @@ final class Checks {
 			case CRAFT -> s.crafts.isEmpty() ? null
 					: s.table == null && s.crafts.stream().anyMatch(c -> !c.small) ? "a table" : "";
 			case STORE -> s.stores.isEmpty() && s.storeSpots.isEmpty() ? null
-					: s.storeSpots.isEmpty() ? "a container" : s.stores.isEmpty() && !(s.storeCrafted && !s.crafts.isEmpty()) ? "items" : "";
+					: s.storeSpots.isEmpty() ? "a container" : s.stores.isEmpty() && !(s.storeCrafted && !s.made().isEmpty()) ? "items" : "";
 		};
 	}
 

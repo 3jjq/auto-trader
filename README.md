@@ -11,21 +11,21 @@ Made by **neko aka 3jjq**.
 
 Every round has four steps. Use all of them or only the ones you need.
 
-1. **Pick Up**: choose the items, how many to carry, and below which amount it should fetch more. Choose which containers it takes
+1. **Pick Up**: choose the items. It fills your inventory with them, or carries the amount you type in, and fetches more when it runs low. Choose which containers it takes
    them from.
 2. **Trade**: choose your villagers and switch on the trades you want. A trade can have a highest price, so it is skipped when
    demand makes it too expensive.
 3. **Craft**: choose recipes from your recipe book. They are crafted in the order of your list, so one recipe can feed the next.
    **Keep** leaves some of the ingredients alone, for example emeralds for the next trade.
-4. **Store**: choose as many containers as you like. When one is full it goes on to the next. Crafted items are stored
-   by themselves, unless a trade or another recipe still needs them. You can add other items too.
+4. **Store**: choose as many containers as you like. When one is full it goes on to the next. What it buys and
+   crafts is stored by itself, unless a trade or another recipe still needs it. You can add other items too.
 
 Also:
 
 - Walks with [Baritone](https://github.com/cabaletta/baritone), which is included. It never breaks or places a block.
 - Containers are opened in the background, so the menu can stay open and shows live what is going on.
 - Works with chests, trapped chests, barrels, shulker boxes, ender chests, hoppers, droppers and dispensers.
-- Always keeps one slot of your inventory free.
+- Never puts anything into your hotbar, and keeps one more slot free.
 - When there is nothing to do, it waits and looks again, for example until the villagers restock.
 - When something does not work it says why, skips it and goes on with the rest.
 - Every world, server and dimension has its own setup.
@@ -68,6 +68,7 @@ Settings are stored in `config/auto-trader.json`.
 - It only clicks what it can really see from where it stands. Leave a place to stand near every villager and container.
 - It opens doors and fence gates on its way and does not close them. Villagers can walk out.
 - Recipes come from your recipe book. Minecraft unlocks a recipe once you have held one of its ingredients.
+- Things in your hotbar are not stored, but they can be used up as payment or ingredients.
 - Items are told apart by kind only. An enchanted or renamed sword counts as a sword.
 - Selling a lot raises a villager's price for a while. **Max price** protects you from bad deals.
 - It does not eat or fight. Use it in a safe, lit place.

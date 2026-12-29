@@ -54,19 +54,40 @@ final class Items {
 	}
 
 	static int count(Player player, String id) {
+		return count(player.getInventory().getNonEquipmentItems(), id);
+	}
+
+	static int count(List<ItemStack> stacks, String id) {
 		Item item = get(id);
 		int count = 0;
-		for (ItemStack stack : player.getInventory().getNonEquipmentItems()) {
+		for (ItemStack stack : stacks) {
 			count += stack.is(item) ? stack.getCount() : 0;
 		}
 		return count;
 	}
 
-	/** How many more of this item fit into the inventory while {@code spare} slots stay empty. */
+	/** The inventory without the hotbar. The mod never puts anything into the hotbar. */
+	static List<ItemStack> storage(Player player) {
+		return player.getInventory().getNonEquipmentItems().subList(Inventory.getSelectionSize(), Inventory.INVENTORY_SIZE);
+	}
+
+	/** Shift-clicking a result fills the hotbar first. True if this amount would still not end up there. */
+	static boolean quickMoveSparesHotbar(Player player, ItemStack result, int amount) {
+		boolean empty = false;
+		for (ItemStack stack : player.getInventory().getNonEquipmentItems().subList(0, Inventory.getSelectionSize())) {
+			if (ItemStack.isSameItemSameComponents(stack, result) && stack.getCount() < stack.getMaxStackSize()) {
+				return false;
+			}
+			empty |= stack.isEmpty();
+		}
+		return !empty || amount <= room(player, result, Inventory.INVENTORY_SIZE);
+	}
+
+	/** How many more of this item fit into the inventory, without the hotbar, while {@code spare} slots stay empty. */
 	static int room(Player player, ItemStack wanted, int spare) {
 		int partial = 0;
 		int empty = 0;
-		for (ItemStack stack : player.getInventory().getNonEquipmentItems()) {
+		for (ItemStack stack : storage(player)) {
 			if (stack.isEmpty()) {
 				empty++;
 			} else if (ItemStack.isSameItemSameComponents(stack, wanted)) {
@@ -78,6 +99,10 @@ final class Items {
 
 	static boolean isMainSlot(Slot slot) {
 		return slot.container instanceof Inventory && slot.getContainerSlot() < Inventory.INVENTORY_SIZE;
+	}
+
+	static boolean isStorageSlot(Slot slot) {
+		return isMainSlot(slot) && slot.getContainerSlot() >= Inventory.getSelectionSize();
 	}
 
 }

@@ -5,8 +5,10 @@ import net.minecraft.world.item.Item;
 import net.minecraft.world.item.trading.MerchantOffer;
 
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Objects;
+import java.util.Set;
 
 /** Everything selected in one world and dimension. Plain fields, because it is saved as JSON. */
 final class Setup {
@@ -19,11 +21,11 @@ final class Setup {
 	List<Store> stores = new ArrayList<>();
 	List<Spot> storeSpots = new ArrayList<>();
 
-	/** An item to take out of the supply containers: up to {@code take}, whenever there are fewer than {@code below}. */
+	/** An item to take out of the supply containers whenever there are fewer than {@code below}: up to {@code take}, or 0 to fill the inventory. */
 	static final class Supply {
 		String item;
-		int take = 128;
-		int below = 128;
+		int take;
+		int below = 64;
 
 		Supply() {
 		}
@@ -129,7 +131,11 @@ final class Setup {
 		storeSpots = Items.clean(storeSpots, s -> true);
 	}
 
-	boolean isCrafted(String item) {
-		return crafts.stream().anyMatch(c -> c.item.equals(item));
+	/** Everything it buys or crafts. */
+	Set<String> made() {
+		Set<String> made = new HashSet<>();
+		crafts.forEach(c -> made.add(c.item));
+		villagers.forEach(v -> v.trades.stream().filter(t -> t.on).forEach(t -> made.add(t.result)));
+		return made;
 	}
 }

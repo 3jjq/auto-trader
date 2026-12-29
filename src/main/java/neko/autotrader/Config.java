@@ -27,6 +27,8 @@ final class Config {
 	private static final Path FILE = FabricLoader.getInstance().getConfigDir().resolve("auto-trader.json");
 	private static final Config INSTANCE = load();
 
+	/** 0 in files from before "take" could fill the inventory. */
+	private int version;
 	boolean repeat = true;
 	boolean showMarks = true;
 	boolean showStatus = true;
@@ -77,7 +79,9 @@ final class Config {
 				}
 			}
 		}
-		return new Config();
+		Config fresh = new Config();
+		fresh.sanitize();
+		return fresh;
 	}
 
 	private void sanitize() {
@@ -87,6 +91,14 @@ final class Config {
 		setups = setups == null ? new HashMap<>() : new HashMap<>(setups);
 		setups.values().removeIf(setup -> setup == null);
 		setups.values().forEach(Setup::sanitize);
+		if (version < 1) {
+			// 128 was only the old default, so those now fill the inventory too.
+			setups.values().stream().flatMap(setup -> setup.supplies.stream()).filter(s -> s.take == 128 && s.below == 128).forEach(s -> {
+				s.take = 0;
+				s.below = 64;
+			});
+			version = 1;
+		}
 	}
 
 	void save() {

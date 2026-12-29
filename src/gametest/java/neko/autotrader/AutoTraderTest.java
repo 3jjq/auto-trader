@@ -31,12 +31,14 @@ public final class AutoTraderTest implements FabricClientGameTest {
 	private Minecraft client;
 	private boolean watchSlots;
 	private int lowestFree;
+	private boolean hotbarTouched;
 
 	@Override
 	public void runTest(ClientGameTestContext ctx) {
 		context = ctx;
 		Map<String, Runnable> all = new LinkedHashMap<>();
 		all.put("loop", this::loop);
+		all.put("fill", this::fill);
 		all.put("keep", this::keep);
 		all.put("small", this::smallRecipes);
 		all.put("amounts", this::amounts);
@@ -106,7 +108,8 @@ public final class AutoTraderTest implements FabricClientGameTest {
 		});
 		recipe("emerald_block", "minecraft:emerald_block");
 		start();
-		until("sold everything", 6000, () -> trader().message().startsWith("No more Stick"));
+		until("sold everything", 6000, () -> stored(STORE_1, "emerald_block") == 4);
+		tick(10);
 		check(stored(STORE_1, "emerald_block") == 4, "4 emerald blocks stored, got " + stored(STORE_1, "emerald_block"));
 		check(count("emerald") == 0 && count("stick") == 0 && count("arrow") == 0, "nothing left over");
 		check(trader().done.get(Trader.Step.TRADE) == 36, "36 trades counted: " + trader().done);
@@ -114,6 +117,34 @@ public final class AutoTraderTest implements FabricClientGameTest {
 		// More sticks turn up while it waits.
 		cmd("item replace block -6 61 0 container.0 with stick 32");
 		until("noticed the new sticks", 1500, () -> count("emerald") == 1);
+	}
+
+	/** With no amounts set: fills all but one slot and the hotbar, sells everything at an uneven price, stores the result. */
+	private void fill() {
+		cmd("setblock -6 61 0 chest[type=left,facing=east]");
+		cmd("setblock -6 61 1 chest[type=right,facing=east]");
+		for (int i = 0; i < 30; i++) {
+			cmd("item replace block -6 61 " + i / 15 + " container." + i % 15 + " with tripwire_hook 64");
+		}
+		cmd("item replace entity @p container.0 with diamond_sword");
+		villager("{buy:{id:tripwire_hook,count:7},sell:{id:emerald,count:1},maxUses:999}");
+		select(Selector.Kind.SUPPLY, SUPPLY);
+		select(Selector.Kind.STORE, STORE_1);
+		select(Selector.Kind.TABLE, TABLE);
+		selectVillager();
+		recipe("emerald_block", "minecraft:emerald_block");
+		client(mc -> {
+			setup().villagers.getFirst().trades.getFirst().on = true;
+			setup().supplies.add(new Setup.Supply(net.minecraft.world.item.Items.TRIPWIRE_HOOK));
+		});
+		watchSlots = true;
+		oneRound();
+		watchSlots = false;
+		check(trader().done.get(Trader.Step.PICK_UP) == 26 * 64, "filled 26 slots: " + trader().done);
+		check(count("tripwire_hook") == 5 && trader().done.get(Trader.Step.TRADE) == 237, "sold everything: " + count("tripwire_hook") + " left, " + trader().done);
+		check(stored(STORE_1, "emerald_block") == 26 && count("emerald") == 3, "stored the blocks: " + stored(STORE_1, "emerald_block") + ", " + count("emerald"));
+		check(lowestFree >= 1, "one slot stayed free, lowest was " + lowestFree);
+		check(!hotbarTouched, "nothing went into the hotbar");
 	}
 
 	private void keep() {
@@ -140,7 +171,7 @@ public final class AutoTraderTest implements FabricClientGameTest {
 	private void amounts() {
 		cmd("item replace block -6 61 0 container.5 with stick 64");
 		cmd("item replace block -6 61 0 container.7 with paper 64");
-		cmd("give @p dirt 64");
+		cmd("item replace entity @p container.9 with dirt 64");
 		select(Selector.Kind.SUPPLY, SUPPLY);
 		select(Selector.Kind.STORE, STORE_1);
 		client(mc -> {
@@ -163,13 +194,13 @@ public final class AutoTraderTest implements FabricClientGameTest {
 			cmd("item replace block 6 61 6 container." + i + " with " + (i == 4 ? "dirt 60" : "cobblestone 64"));
 			cmd("item replace block 9 61 6 container." + i + " with " + (i == 4 ? "dirt 60" : "cobblestone 64"));
 		}
-		cmd("give @p dirt 7");
+		cmd("item replace entity @p container.9 with dirt 7");
 		select(Selector.Kind.STORE, STORE_1);
 		select(Selector.Kind.STORE, STORE_2);
 		client(mc -> setup().stores.add(new Setup.Store(net.minecraft.world.item.Items.DIRT)));
 		oneRound();
 		check(stored(STORE_1, "dirt") == 64 && stored(STORE_2, "dirt") == 63, "fills the first, then the second");
-		cmd("give @p dirt 10");
+		cmd("item replace entity @p container.9 with dirt 10");
 		oneRound();
 		check(count("dirt") == 9 && trader().message().contains("full"), "says that everything is full: " + trader().message());
 	}
@@ -177,11 +208,11 @@ public final class AutoTraderTest implements FabricClientGameTest {
 	/** Fills all but a few slots, then does everything that could fill the rest. One slot has to stay empty all the time. */
 	private void freeSlot() {
 		villager("{buy:{id:emerald,count:1},sell:{id:arrow,count:16},maxUses:99}");
-		cmd("give @p emerald_block 3");
-		cmd("give @p emerald 30");
-		for (int i = 2; i < 32; i++) {
+		for (int i = 0; i < 32; i++) {
 			cmd("item replace entity @p container." + i + " with cobblestone 64");
 		}
+		cmd("item replace entity @p container.9 with emerald_block 3");
+		cmd("item replace entity @p container.10 with emerald 30");
 		for (int i = 0; i < 9; i++) {
 			cmd("item replace block -6 61 0 container." + i + " with stick 64");
 		}
@@ -204,10 +235,10 @@ public final class AutoTraderTest implements FabricClientGameTest {
 	/** Only one slot free from the start: using up a stack makes the room for what it turns into. */
 	private void fullStart() {
 		villager(STICKS);
-		cmd("give @p stick 64");
-		for (int i = 1; i < 35; i++) {
+		for (int i = 0; i < 35; i++) {
 			cmd("item replace entity @p container." + i + " with cobblestone 64");
 		}
+		cmd("item replace entity @p container.9 with stick 64");
 		selectVillager();
 		client(mc -> setup().villagers.getFirst().trades.getFirst().on = true);
 		watchSlots = true;
@@ -259,7 +290,7 @@ public final class AutoTraderTest implements FabricClientGameTest {
 	/** Things that do not work are skipped with a reason, and the rest goes on. */
 	private void blocked() {
 		cmd("item replace block -6 61 0 container.0 with stick 64");
-		cmd("give @p dirt 5");
+		cmd("item replace entity @p container.9 with dirt 5");
 		select(Selector.Kind.SUPPLY, SUPPLY);
 		select(Selector.Kind.STORE, STORE_2);
 		select(Selector.Kind.STORE, STORE_1);
@@ -405,7 +436,8 @@ public final class AutoTraderTest implements FabricClientGameTest {
 			Selector.cancel();
 		});
 		watchSlots = false;
-		lowestFree = 36;
+		lowestFree = 27;
+		hotbarTouched = false;
 		cmd("gamemode survival @p");
 		cmd("difficulty peaceful");
 		cmd("gamerule advance_time false");
@@ -526,8 +558,10 @@ public final class AutoTraderTest implements FabricClientGameTest {
 		for (int i = 0; i < n; i++) {
 			context.waitTick();
 			if (watchSlots) {
-				lowestFree = Math.min(lowestFree, world.getServer().computeOnServer(server -> (int) server.getPlayerList().getPlayers().getFirst()
-						.getInventory().getNonEquipmentItems().stream().filter(net.minecraft.world.item.ItemStack::isEmpty).count()));
+				lowestFree = Math.min(lowestFree, world.getServer().computeOnServer(server -> (int) Items.storage(server.getPlayerList().getPlayers().getFirst())
+						.stream().filter(net.minecraft.world.item.ItemStack::isEmpty).count()));
+				hotbarTouched |= world.getServer().computeOnServer(server -> server.getPlayerList().getPlayers().getFirst()
+						.getInventory().getNonEquipmentItems().subList(1, 9).stream().anyMatch(stack -> !stack.isEmpty()));
 			}
 			try {
 				Thread.sleep(PACE);
